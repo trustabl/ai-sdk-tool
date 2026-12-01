@@ -7,6 +7,15 @@ The package version and the scanner it downloads are tracked separately. The
 engine pin lives in `package.json` under `trustabl.engineVersion` and is noted
 below whenever it moves.
 
+## [0.1.3] - 2026-12-01
+
+Engine pin: `0.1.17` (was `0.1.16`).
+
+### Changed
+
+- **The scanner moves to analyzer `0.1.17`.** The package downloads that
+  release on first use and verifies it against its `checksums.txt`, as before.
+
 ## [0.1.2] - 2026-11-09
 
 Engine pin: `0.1.16` (was `0.1.13`).
