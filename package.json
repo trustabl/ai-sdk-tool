@@ -38,7 +38,7 @@
     "node": ">=18"
   },
   "trustabl": {
-    "engineVersion": "0.1.18"
+    "engineVersion": "0.1.19"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
