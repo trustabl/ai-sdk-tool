@@ -9,7 +9,7 @@ import { execFile } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { z } from "zod";
-import { resolveBinary, ENGINE_VERSION } from "./binary.js";
+import { resolveBinary, ENGINE_VERSION, resolveLatestTag, tagFromReleaseUrl } from "./binary.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -232,4 +232,4 @@ export function scanRepo(options: ScanOptions = {}) {
   });
 }
 
-export { resolveBinary, ENGINE_VERSION };
+export { resolveBinary, ENGINE_VERSION, resolveLatestTag, tagFromReleaseUrl };

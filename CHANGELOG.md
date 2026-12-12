@@ -3,9 +3,32 @@
 All notable changes to `@trustabl/ai-sdk` are documented here. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-The package version and the scanner it downloads are tracked separately. The
-engine pin lives in `package.json` under `trustabl.engineVersion` and is noted
-below whenever it moves.
+The package version and the scanner it downloads are tracked separately. From
+0.2.0 the package uses the newest analyzer release, resolved at run time;
+earlier releases pinned it in `package.json` under `trustabl.engineVersion`.
+
+## [0.2.0] - 2026-12-12
+
+Engine: newest analyzer release, resolved at run time (was pinned to `0.1.18`).
+
+### Changed
+
+- **The scanner is the newest analyzer release by default.** The package looks
+  up the latest published release (pre-releases excluded) once per process,
+  downloads it and verifies it against its `checksums.txt`, as before. The
+  cache is kept per version. Offline, it falls back to the newest cached copy.
+- `ENGINE_VERSION` now holds the version in use once a binary has been
+  resolved (`"latest"` or the pin before that).
+
+### Added
+
+- `TRUSTABL_VERSION` pins an exact engine release.
+- `resolveLatestTag()` and `tagFromReleaseUrl()` are exported.
+
+### Removed
+
+- The `trustabl.engineVersion` pin in `package.json` and the scheduled workflow
+  that bumped it.
 
 ## [0.1.4] - 2026-12-11
 
