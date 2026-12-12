@@ -1,6 +1,6 @@
 # Publishes @trustabl/ai-sdk on a v* tag. The package version comes from the
-# tag; the engine version it downloads is pinned separately in package.json and
-# maintained by engine-bump.yml. The two move independently on purpose.
+# tag; the engine it downloads is the newest analyzer release, resolved at run
+# time, so the two move independently.
 name: release
 
 on:
@@ -29,13 +29,12 @@ jobs:
         run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
       - run: npm run build
       - run: npm test
-      - name: Verify the pinned engine release exists
+      - name: Verify the latest engine release has checksums
         run: |
-          V=$(node -p "require('./package.json').trustabl.engineVersion")
-          URL="https://github.com/trustabl/agent-reliability-analyzer/releases/download/v${V}/checksums.txt"
+          URL="https://github.com/trustabl/agent-reliability-analyzer/releases/latest/download/checksums.txt"
           echo "checking $URL"
           curl -sfIL "$URL" >/dev/null || {
-            echo "::error::engineVersion ${V} has no published release; the package would install and then fail to resolve a binary."
+            echo "::error::the latest analyzer release has no checksums.txt; the package would install and then fail to resolve a binary."
             exit 1
           }
       - run: npm publish --access public --provenance

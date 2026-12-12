@@ -98,12 +98,13 @@ Findings in test paths (`tests/`, `testdata/`, `*_test.py`, `*.spec.ts` …) are
 
 ## How the scanner is obtained
 
-This package ships no binary. On first use it downloads the Trustabl release matching its own version, verifies it against that release's `checksums.txt`, and caches it under `~/.cache/trustabl-ai-sdk`. Nothing is executed before the checksum matches.
+This package ships no binary. On first use in a process it looks up the newest published [analyzer release](https://github.com/trustabl/agent-reliability-analyzer/releases) (pre-releases excluded), downloads it, verifies it against that release's `checksums.txt`, and caches it under `~/.cache/trustabl-ai-sdk/<version>`. Nothing is executed before the checksum matches. Offline, it uses the newest copy already cached.
 
-The engine release this package downloads is pinned in `package.json` under `trustabl.engineVersion`, separate from the package's own version. The two change for different reasons: a fix to this package is not a new scanner. A scheduled workflow opens a pull request when the scanner publishes something newer, so the gap is visible rather than forgotten.
+The engine version is independent of this package's version: a new scanner release is picked up without a new package release. `engineVersion` in the scan summary reports the version that ran.
 
 | Variable | Effect |
 |---|---|
+| `TRUSTABL_VERSION` | Pin an exact engine release (for example `0.1.19`) instead of the newest |
 | `TRUSTABL_BIN` | Use this binary and skip the download entirely |
 | `TRUSTABL_CACHE_DIR` | Where the downloaded binary is cached |
 

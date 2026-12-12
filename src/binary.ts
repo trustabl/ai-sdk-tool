@@ -1,7 +1,8 @@
 // Resolves the Trustabl scanner binary for the host platform.
 //
-// This package ships no binary. It downloads the release matching its own
-// version, verifies it against that release's checksums.txt, and caches it. The
+// This package ships no binary. It downloads the newest analyzer release (or
+// the one TRUSTABL_VERSION pins), verifies it against that release's
+// checksums.txt, and caches it by version. The
 // approach is a port of the Claude plugin's launcher, which is proven on macOS,
 // Linux and Windows; see scripts/trustabl-mcp.js in trustabl/claude-plugin.
 
@@ -17,19 +18,62 @@ const execFileAsync = promisify(execFile);
 
 const REPO = "trustabl/agent-reliability-analyzer";
 
-/** The engine release this package downloads.
+/** The engine release this package uses.
  *
- *  This is deliberately NOT the package version. The two ship from different
- *  repositories and change for different reasons: a fix to the summariser is a
- *  package release that must not pretend to be a new engine, and an engine
- *  release does not always need a package release. The pin lives in
- *  package.json under "trustabl".engineVersion and is kept current by
- *  .github/workflows/engine-bump.yml, which opens a pull request when a new
- *  engine release appears. */
-const PKG = JSON.parse(
-  fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"),
-);
-export const ENGINE_VERSION: string = PKG.trustabl.engineVersion;
+ *  This is deliberately NOT the package version: the engine ships from its own
+ *  repository. By default it is the newest published analyzer release, resolved
+ *  at run time; set TRUSTABL_VERSION (for example 0.1.19) to pin an exact one.
+ *  Holds the requested value ("latest" or the pin) until resolveBinary() has
+ *  run, then the exact version in use (an ES module live binding). */
+export let ENGINE_VERSION: string =
+  process.env.TRUSTABL_VERSION?.trim().replace(/^v/, "") || "latest";
+
+/** Extracts the tag from a GitHub release URL such as
+ *  https://github.com/<owner>/<repo>/releases/tag/v0.1.19, the redirect target
+ *  of /releases/latest. Returns null for any other URL. */
+export function tagFromReleaseUrl(url: string): string | null {
+  const m = url.match(/\/releases\/tag\/([^/?#]+)/);
+  return m ? decodeURIComponent(m[1]!) : null;
+}
+
+/** Returns the tag of the newest published release (for example "v0.1.19").
+ *  Reads the redirect GitHub serves at /releases/latest, which is not subject
+ *  to the REST API rate limit, and falls back to the REST API. Both exclude
+ *  pre-releases and drafts. */
+export async function resolveLatestTag(
+  webBase = "https://github.com",
+  apiBase = "https://api.github.com",
+  repo = REPO,
+): Promise<string> {
+  const errors: string[] = [];
+  try {
+    const res = await fetch(`${webBase}/${repo}/releases/latest`, {
+      method: "HEAD",
+      redirect: "manual",
+    });
+    const location = res.headers.get("location");
+    const tag = location ? tagFromReleaseUrl(location) : null;
+    if (tag) return tag;
+    errors.push(`no release redirect (status ${res.status})`);
+  } catch (e) {
+    errors.push((e as Error).message);
+  }
+  try {
+    const res = await fetch(`${apiBase}/repos/${repo}/releases/latest`, {
+      headers: { Accept: "application/vnd.github+json" },
+    });
+    if (res.ok) {
+      const body = (await res.json()) as { tag_name?: unknown };
+      if (typeof body.tag_name === "string" && body.tag_name) return body.tag_name;
+      errors.push("API response had no tag_name");
+    } else {
+      errors.push(`API status ${res.status}`);
+    }
+  } catch (e) {
+    errors.push((e as Error).message);
+  }
+  throw new Error(`Could not resolve the latest ${repo} release (${errors.join("; ")}).`);
+}
 
 interface Target {
   goos: string;
@@ -52,11 +96,53 @@ function target(): Target | null {
   return { goos, goarch, ext: goos === "windows" ? "zip" : "tar.gz" };
 }
 
-function cacheDir(): string {
-  const base =
+function cacheBase(): string {
+  return (
     process.env.TRUSTABL_CACHE_DIR ??
-    path.join(os.homedir(), ".cache", "trustabl-ai-sdk");
-  return path.join(base, ENGINE_VERSION);
+    path.join(os.homedir(), ".cache", "trustabl-ai-sdk")
+  );
+}
+
+/** The highest version already cached with its binary present, or null. */
+function newestCached(name: string): string | null {
+  let dirs: string[];
+  try {
+    dirs = fs.readdirSync(cacheBase());
+  } catch {
+    return null;
+  }
+  const parse = (s: string) => s.split(".").map((n) => parseInt(n, 10) || 0);
+  const found = dirs
+    .filter((d) => /^\d+\.\d+\.\d+$/.test(d) && fs.existsSync(path.join(cacheBase(), d, name)))
+    .sort((a, b) => {
+      const pa = parse(a);
+      const pb = parse(b);
+      for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pb[i]! - pa[i]!;
+      return 0;
+    });
+  return found[0] ?? null;
+}
+
+let resolved: string | undefined;
+
+/** The exact engine version to use, without a leading "v". "latest" is
+ *  resolved once per process; offline, it falls back to the newest cached
+ *  copy. */
+async function resolveVersion(name: string): Promise<string> {
+  if (resolved) return resolved;
+  if (ENGINE_VERSION !== "latest") return (resolved = ENGINE_VERSION);
+  try {
+    resolved = (await resolveLatestTag()).replace(/^v/, "");
+  } catch (e) {
+    const cached = newestCached(name);
+    if (!cached) {
+      throw new Error(
+        `${(e as Error).message} Set TRUSTABL_VERSION to an exact release, or TRUSTABL_BIN to a local binary.`,
+      );
+    }
+    resolved = cached;
+  }
+  return resolved;
 }
 
 async function get(url: string): Promise<Buffer> {
@@ -110,8 +196,8 @@ async function onPath(): Promise<string | null> {
 }
 
 /**
- * Returns a path to a Trustabl binary, downloading and verifying the pinned
- * release if it is not already cached.
+ * Returns a path to a Trustabl binary, downloading and verifying the newest
+ * release (or the one TRUSTABL_VERSION pins) if it is not already cached.
  *
  * Set TRUSTABL_BIN to use an existing binary and skip the download entirely —
  * the escape hatch for air-gapped environments and for testing against a build
@@ -121,7 +207,10 @@ export async function resolveBinary(): Promise<string> {
   if (process.env.TRUSTABL_BIN) return process.env.TRUSTABL_BIN;
 
   const name = os.platform() === "win32" ? "trustabl.exe" : "trustabl";
-  const bin = path.join(cacheDir(), name);
+  const version = await resolveVersion(name);
+  ENGINE_VERSION = version;
+  const dir = path.join(cacheBase(), version);
+  const bin = path.join(dir, name);
   if (fs.existsSync(bin)) return bin;
 
   const t = target();
@@ -134,8 +223,8 @@ export async function resolveBinary(): Promise<string> {
     );
   }
 
-  const asset = `trustabl_${ENGINE_VERSION}_${t.goos}_${t.goarch}.${t.ext}`;
-  const base = `https://github.com/${REPO}/releases/download/v${ENGINE_VERSION}`;
+  const asset = `trustabl_${version}_${t.goos}_${t.goarch}.${t.ext}`;
+  const base = `https://github.com/${REPO}/releases/download/v${version}`;
   const [blob, sums] = await Promise.all([
     get(`${base}/${asset}`),
     get(`${base}/checksums.txt`),
@@ -154,7 +243,7 @@ export async function resolveBinary(): Promise<string> {
     );
   }
 
-  fs.mkdirSync(cacheDir(), { recursive: true });
+  fs.mkdirSync(dir, { recursive: true });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "trustabl-"));
   try {
     let data: Buffer | null;
